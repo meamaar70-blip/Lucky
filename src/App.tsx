@@ -36,11 +36,12 @@ import { DropZone, Segmented, Slider, TextField, Toggle } from './components/ui'
 import { FORMATS, SCENES, STYLES, CAMERAS, FRAME_MODES, renderScene, verifyIntegrity } from './lib/studio';
 import { SUBJECTS, MOODS, MOOD_STYLE, STYLE_BY_SUBJECT } from './lib/subjects';
 import { buildCaption, moodLabel, priceLabel, storyTip } from './lib/content';
+import { buildCampaign, campaignSummary, type AdSpec } from './lib/campaign';
 import { borderColor, findProductRect, loadImage, segmentProduct } from './lib/analysis';
 import { fontsReady } from './lib/fonts';
-import { canvasToBlob, copyText, downloadBlob, downloadSet, safeName } from './lib/capture';
+import { buildContactSheet, canvasToBlob, canvasToDataURL, copyText, downloadBlob, downloadSet, safeName } from './lib/capture';
 import { hashString, toFa } from './lib/random';
-import type { CameraId, FormatId, FrameMode, PhotoAsset, Project, SceneId, ShotDef, StyleId, TextMode } from './types';
+import type { CameraId, FormatId, FrameMode, PhotoAsset, Project, SceneId, StyleId, TextMode } from './types';
 
 const STEPS = [
   { id: 1, title: 'عکس', icon: Images },
@@ -73,43 +74,6 @@ const initialProject: Project = {
   seed: 4172,
 };
 
-const SHOTS: ShotDef[] = [
-  {
-    id: 'hero', camera: 'hero', scene: 'auto', style: 'editorial', seed: 4172, label: 'قاب اصلی',
-    note: 'تمام‌قاب، تنفس زیاد — پست فید', headline: 'یک حلقه، و تمامِ یک روز.', textMode: 'hook',
-  },
-  {
-    id: 'macro', camera: 'macro', scene: 'auto', style: 'amber', seed: 913, label: 'نزدیک',
-    note: 'برش ماکرو، نور طلایی — جزئیات جنس', headline: 'جزئیاتی که از دور هم دیده می‌شود.', textMode: 'hook',
-  },
-  {
-    id: 'story', camera: 'flatlay', scene: 'auto', style: 'film', seed: 5521, label: 'استوری',
-    note: 'کادر ۹:۱۶ با فضای متن', headline: 'امروز، فقط همین یک عدد.', textMode: 'hook',
-  },
-  {
-    id: 'plate', camera: 'hero', scene: 'plaster', style: 'editorial', seed: 2733, label: 'تمام‌قاب',
-    note: 'عکس کل کادر، متن در نوار پایین', headline: 'فصل جدید.', textMode: 'brand',
-  },
-];
-
-function shotProject(base: Project, shot: ShotDef): Project {
-  return {
-    ...base,
-    camera: shot.camera,
-    scene: shot.scene,
-    style: shot.style,
-    seed: shot.seed,
-    headline: shot.headline,
-    textMode: shot.textMode,
-    frame: shot.id === 'plate' ? 'full' : 'print',
-    format: shot.id === 'story' ? 'story' : base.format === 'story' ? 'portrait' : base.format,
-    lightAngle: shot.id === 'macro' ? 18 : shot.id === 'story' ? 60 : 35,
-    intensity: shot.id === 'hero' ? 0.65 : 0.55,
-    grain: shot.id === 'story' ? 0.34 : 0.16,
-    vignette: shot.id === 'story' ? 0.4 : 0.26,
-  };
-}
-
 export default function App() {
   const [asset, setAsset] = useState<PhotoAsset | null>(null);
   const [rect, setRect] = useState<ReturnType<typeof findProductRect> | null>(null);
@@ -120,6 +84,10 @@ export default function App() {
   const [fontsLoaded, setFontsLoaded] = useState(false);
   const [tab, setTab] = useState<'set' | 'caption' | 'checks'>('set');
   const [selected, setSelected] = useState(0);
+  const [count, setCount] = useState(8);
+  const [reroll, setReroll] = useState(0);
+  const [showPlan, setShowPlan] = useState(false);
+  const [sheetUrl, setSheetUrl] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<null | 'zoom' | 'compare'>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -135,8 +103,10 @@ export default function App() {
   const subjectDef = SUBJECTS.find((s) => s.id === project.subject) ?? SUBJECTS[0];
   const caption = useMemo(() => buildCaption({ ...project, seed: project.seed + captionVariant * 13 }, captionVariant), [project, captionVariant]);
 
-  const currentShot = SHOTS[Math.min(selected, SHOTS.length - 1)];
-  const previewProject = useMemo(() => shotProject(project, currentShot), [project, currentShot]);
+  const campaign = useMemo(() => buildCampaign(project, count, reroll), [project, count, reroll]);
+  const activeAd = campaign[Math.min(selected, campaign.length - 1)] ?? campaign[0];
+  const previewProject = activeAd?.project ?? project;
+  const previewAd = activeAd;
   const previewFormat = FORMATS.find((f) => f.id === previewProject.format) ?? FORMATS[1];
   const previewStyle = STYLES.find((s) => s.id === previewProject.style) ?? STYLES[0];
   const previewScene = SCENES.find((s) => s.id === previewProject.scene) ?? SCENES[0];
@@ -209,13 +179,12 @@ export default function App() {
     [handleFiles],
   );
 
-  const takeShot = useCallback(
-    (shot: ShotDef, index: number) => {
-      setProject((p) => shotProject(p, shot));
+  const selectAd = useCallback(
+    (index: number) => {
       setSelected(index);
-      notify(`قاب «${shot.label}» روی بوم نشست`);
+      notify(`قاب «${campaign[index]?.title ?? ''}» روی بوم نشست`);
     },
-    [notify],
+    [campaign, notify],
   );
 
   const renderFull = useCallback(
@@ -253,26 +222,47 @@ export default function App() {
     }
   }, [asset, rect, previewProject, previewFormat, project, renderFull, notify]);
 
-  const downloadAll = useCallback(async () => {
+  /** ساختِ کاملِ ست، یک‌جا؛ خروجی هم یک قاب تک و هم ZIP */
+  const generateCampaign = useCallback(async () => {
     if (!asset || !rect) return;
-    setBusy('ساخت ست…');
+    setBusy('در حال ساخت ست…');
     try {
-      const items: { canvas: HTMLCanvasElement; name: string }[] = [];
-      for (const shot of SHOTS) {
-        const p = shotProject({ ...project, brand: project.brand }, shot);
-        const f = FORMATS.find((x) => x.id === p.format) ?? FORMATS[1];
-        const st = STYLES.find((s) => s.id === p.style) ?? STYLES[0];
-        const sc = SCENES.find((s) => s.id === p.scene) ?? SCENES[0];
-        const c = document.createElement('canvas');
-        renderScene(c, { image: asset.image, mask: asset.mask, rect, project: p, scene: sc, style: st, width: f.w, height: f.h, seed: p.seed });
-        items.push({ canvas: c, name: `${safeName(project.brand)}-${shot.id}-${f.w}x${f.h}` });
+      const items: { canvas: HTMLCanvasElement; name: string; label: string; info: string }[] = [];
+      let i = 0;
+      for (const ad of campaign) {
+        const f = FORMATS.find((x) => x.id === ad.project.format) ?? FORMATS[1];
+        const canvas = renderFull(ad.project, f);
+        i++;
+        setBusy(`ساخت قاب ${toFa(i)} از ${toFa(campaign.length)}`);
+        items.push({
+          canvas,
+          name: `${String(i).padStart(2, '0')}-${safeName(ad.title)}-${f.w}x${f.h}`,
+          label: ad.title,
+          info: `${ad.purpose} · ${f.ratio}`,
+        });
+        // به مرورگر فرصت بده تا رابط قفل نشود
+        await new Promise((r) => setTimeout(r, 0));
       }
-      await downloadSet(items, `${safeName(project.brand)}-set`, (done, total) => setBusy(`بسته‌بندی ${toFa(done)}/${toFa(total)}`));
-      notify('ست ۴ قابی ذخیره شد');
+      try {
+        setSheetUrl(canvasToDataURL(buildContactSheet(items)));
+      } catch {
+        setSheetUrl(null);
+      }
+      setBusy('بسته‌بندی…');
+      await downloadSet(
+        items,
+        `${safeName(project.brand)}-${safeName(subjectDef.label)}-campaign`,
+        (done, total) => setBusy(`بسته‌بندی ${toFa(done)}/${toFa(total)}`),
+        campaignSummary(campaign, project.brand),
+      );
+      notify(`ست ${toFa(campaign.length)} قابی آماده شد`);
+    } catch {
+      setError('ساخت ست ناتمام ماند. یک عکس سبک‌تر یا تعداد قاب کمتری امتحان کن.');
     } finally {
       setBusy(null);
     }
-  }, [asset, rect, project, notify]);
+    setSheetUrl(null);
+  }, [asset, rect, campaign, project.brand, subjectDef.label, renderFull, notify]);
 
   const set = <K extends keyof Project>(key: K, value: Project[K]) => setProject((p) => ({ ...p, [key]: value }));
 
@@ -308,9 +298,9 @@ export default function App() {
     return Math.max(0, score);
   }, [project]);
 
-  const renderShotCanvas = (shot: ShotDef, index: number, scale: number) => {
+  const renderAdCanvas = (ad: AdSpec, scale: number) => {
     if (!asset || !rect) return null;
-    const p = shotProject(project, shot);
+    const p = ad.project;
     const st = STYLES.find((s) => s.id === p.style) ?? STYLES[0];
     const sc = SCENES.find((s) => s.id === p.scene) ?? SCENES[0];
     const f = FORMATS.find((x) => x.id === p.format) ?? FORMATS[1];
@@ -329,7 +319,6 @@ export default function App() {
       />
     );
   };
-
 
   return (
     <div className="app">
@@ -415,6 +404,27 @@ export default function App() {
                 </span>
               </div>
 
+              <figure className="set-proof">
+                <img src="/samples/campaign-sheet.jpg" alt="نمونه‌ی ست تبلیغاتی ساخته‌شده از یک عکس انگشتر" />
+                <figcaption>
+                  <span className="eyebrow">یک عکس → یک ست</span>
+                  <strong>۱۲ قاب از همین یک عکس، بدون لمس کردن محصول</strong>
+                  <small>برگه‌ی تماسِ واقعیِ خروجی: کاور فید، ماکرو، فلت‌لی، استوری، کارت قیمت و… — همین ساختار در ZIP هم تحویل داده می‌شود.</small>
+                </figcaption>
+              </figure>
+
+              <div className="intake-cta">
+                <div>
+                  <strong>یک عکس بده، یک ست تبلیغاتی تحویل بگیر</strong>
+                  <small>
+                    ۸ قاب آماده‌ی انتشار: کاور فید، ماکرو جزئیات، فلت‌لی، استوری ۹:۱۶، کارت قیمت و دو قاب ادیتوریال — همه از همین یک عکس.
+                  </small>
+                </div>
+                <button type="button" className="btn btn-primary" onClick={() => loadSample('/samples/ring.jpg', 'حلقه فیروزه')} disabled={loadingFile}>
+                  {loadingFile ? <Loader2 size={16} className="spin" /> : <Sparkles size={16} />} امتحان با یک انگشتر نمونه
+                </button>
+              </div>
+
               {samplesOpen && (
                 <div className="samples">
                   {[
@@ -494,7 +504,7 @@ export default function App() {
                   seed={previewProject.seed}
                 />
                 <span className="frame-tag">
-                  {previewFormat.ratio} · {currentShot.label}
+                  {toFa(selected + 1)}/{toFa(campaign.length)} · {previewFormat.ratio} · {previewAd?.title}
                 </span>
                 <span className="frame-corner tl" />
                 <span className="frame-corner tr" />
@@ -518,9 +528,23 @@ export default function App() {
                 </div>
               </div>
 
+              <div className="quick-set">
+                <div className="quick-set-copy">
+                  <Sparkles size={15} />
+                  <span>
+                    همین عکس، آماده‌ی {toFa(campaign.length)} قاب: {campaign.map((a) => a.purpose).slice(0, 4).join(' · ')}
+                    {campaign.length > 4 ? ' و …' : ''}
+                  </span>
+                </div>
+                <button type="button" className="btn btn-primary" onClick={generateCampaign} disabled={!!busy}>
+                  {busy ? <Loader2 size={15} className="spin" /> : <Package size={15} />}
+                  {busy ?? 'ساخت ست و دانلود ZIP'}
+                </button>
+              </div>
+
               <div className="stage-tabs">
                 {[
-                  { id: 'set' as const, label: 'ست پیشنهادی', icon: Grid2x2 },
+                  { id: 'set' as const, label: 'ست تبلیغاتی', icon: Grid2x2 },
                   { id: 'caption' as const, label: 'کپشن و هشتگ', icon: Type },
                   { id: 'checks' as const, label: 'چک نهایی', icon: BadgeCheck },
                 ].map((t) => {
@@ -534,30 +558,124 @@ export default function App() {
               </div>
 
               {tab === 'set' && (
-                <div className="shots">
-                  {SHOTS.map((shot, i) => {
-                    const active = selected === i;
-                    return (
-                      <div key={shot.id} className={`shot-card ${active ? 'is-active' : ''}`}>
-                        <button type="button" className="shot-preview" onClick={() => takeShot(shot, i)}>
-                          {renderShotCanvas(shot, i, 0.22)}
-                          {active && (
-                            <span className="shot-active-dot">
-                              <Check size={12} />
-                            </span>
-                          )}
-                        </button>
-                        <div className="shot-copy">
-                          <strong>{shot.label}</strong>
-                          <small>{shot.note}</small>
-                        </div>
-                        <button type="button" className="shot-use" onClick={() => takeShot(shot, i)}>
-                          استفاده <ChevronLeft size={13} />
-                        </button>
+                <>
+                  <div className="campaign-head">
+                    <div className="campaign-title">
+                      <span className="eyebrow">ست تبلیغاتی خودکار</span>
+                      <strong>
+                        {toFa(campaign.length)} قاب از همین عکس — {subjectDef.label} · {project.material}
+                      </strong>
+                      <small>هر قاب یک کاربرد دارد: کاور فید، جزئیات، استوری، کارت قیمت… عکس محصول در همه دست‌نخورده است.</small>
+                    </div>
+                    <div className="campaign-controls">
+                      <div className="seg mini">
+                        {[4, 6, 8, 12].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            className={count === n ? 'is-on' : ''}
+                            onClick={() => {
+                              setCount(n);
+                              setSelected(0);
+                            }}
+                          >
+                            {toFa(n)}
+                          </button>
+                        ))}
                       </div>
-                    );
-                  })}
-                </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => {
+                          setReroll((r) => r + 1);
+                          setSelected(0);
+                          notify('ست تازه چیده شد');
+                        }}
+                      >
+                        <RotateCcw size={14} /> ترکیب تازه
+                      </button>
+                      <button type="button" className="btn btn-primary" onClick={generateCampaign} disabled={!!busy}>
+                        {busy ? <Loader2 size={15} className="spin" /> : <Package size={15} />} ساخت و دانلود ست
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="shots">
+                    {campaign.map((ad, i) => {
+                      const active = selected === i;
+                      return (
+                        <div key={ad.id} className={`shot-card ${active ? 'is-active' : ''}`}>
+                          <button type="button" className="shot-preview" onClick={() => selectAd(i)}>
+                            {renderAdCanvas(ad, 0.24)}
+                            <span className="shot-purpose">{ad.purpose}</span>
+                            {active && (
+                              <span className="shot-active-dot">
+                                <Check size={12} />
+                              </span>
+                            )}
+                          </button>
+                          <div className="shot-copy">
+                            <strong>{ad.title}</strong>
+                            <small>{ad.note}</small>
+                          </div>
+                          <div className="shot-actions">
+                            <button type="button" className="shot-use" onClick={() => selectAd(i)}>
+                              روی بوم <ChevronLeft size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="shot-dl"
+                              title="دانلود همین قاب"
+                              onClick={async () => {
+                                if (!asset || !rect) return;
+                                const f = FORMATS.find((x) => x.id === ad.project.format) ?? FORMATS[1];
+                                const canvas = renderFull(ad.project, f);
+                                const blob = await canvasToBlob(canvas);
+                                downloadBlob(blob, `${safeName(project.brand)}-${safeName(ad.title)}-${f.w}x${f.h}.jpg`);
+                                notify(`«${ad.title}» ذخیره شد`);
+                              }}
+                            >
+                              <Download size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {sheetUrl && (
+                    <div className="sheet-card">
+                      <div className="sheet-head">
+                        <div>
+                          <strong>برگه‌ی تماسِ همین ست</strong>
+                          <small>همین فایل داخل ZIP هم هست؛ برای نگاهِ سریع کل ست.</small>
+                        </div>
+                        <a className="btn btn-ghost" href={sheetUrl} download={`${safeName(project.brand)}-contact-sheet.jpg`}>
+                          <Download size={14} /> برگه‌ی تماس
+                        </a>
+                      </div>
+                      <img src={sheetUrl} alt="برگه‌ی تماس ست تبلیغاتی" loading="lazy" />
+                    </div>
+                  )}
+
+                  <div className="plan-bar">
+                    <button type="button" className="link-btn" onClick={() => setShowPlan((v) => !v)}>
+                      <Layers size={14} /> {showPlan ? 'بستن پلن کمپین' : 'دیدن پلن کمپین'}
+                    </button>
+                    <span className="muted small">خروجی ZIP شامل برگه‌ی تماس، همه‌ی قاب‌ها و یک README با فهرست است.</span>
+                  </div>
+                  {showPlan && (
+                    <ol className="plan-list">
+                      {campaign.map((ad) => (
+                        <li key={`plan-${ad.id}`}>
+                          <b>{ad.title}</b>
+                          <span>{ad.purpose}</span>
+                          <em>{ad.note}</em>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </>
               )}
 
               {tab === 'caption' && (
@@ -633,8 +751,8 @@ export default function App() {
                     <button type="button" className="btn btn-dark" onClick={downloadSingle} disabled={!!busy}>
                       <Download size={15} /> ذخیره‌ی این قاب
                     </button>
-                    <button type="button" className="btn btn-ghost" onClick={downloadAll} disabled={!!busy}>
-                      <Package size={15} /> ست کامل (۴ قاب)
+                    <button type="button" className="btn btn-ghost" onClick={generateCampaign} disabled={!!busy}>
+                      <Package size={15} /> ساخت ست کامل
                     </button>
                     <button type="button" className="btn btn-ghost" onClick={() => setOverlay('compare')} disabled={!!busy}>
                       <Eye size={15} /> مقایسه با عکس اصلی
@@ -915,8 +1033,8 @@ export default function App() {
                   <button type="button" className="btn btn-primary" onClick={downloadSingle} disabled={!asset || !!busy}>
                     {busy ? <Loader2 size={16} className="spin" /> : <Download size={16} />} ذخیره‌ی این قاب
                   </button>
-                  <button type="button" className="btn btn-ghost" onClick={downloadAll} disabled={!asset || !!busy}>
-                    <Package size={16} /> ست کامل
+                  <button type="button" className="btn btn-ghost" onClick={generateCampaign} disabled={!asset || !!busy}>
+                    <Package size={16} /> ساخت ست
                   </button>
                 </div>
                 <button

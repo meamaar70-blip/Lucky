@@ -217,7 +217,67 @@ function cropFor(img: HTMLImageElement, aspect: number, zoom: number, focus: { x
   return { x: sx, y: sy, w: sw, h: sh };
 }
 
-export function compose(project: Project, w: number, h: number, image: HTMLImageElement, rect: ProductRect, letterbox = 0): Layout {
+/**
+ * یک برشِ کاندید: همیشه همان مقیاس/بزرگ‌نمایی، فقط جایش عوض می‌شود.
+ * جابه‌جایی یعنی «چیدمان»، نه تغییر پیکسل؛ نسبت برش ثابت می‌ماند.
+ */
+function cropAt(
+  img: HTMLImageElement,
+  aspect: number,
+  zoom: number,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+): ProductRect {
+  const at = (x: number, y: number) => cropFor(img, aspect, zoom, { x, y });
+  const base = at(cx, cy);
+  const clampRect = (b: { x: number; y: number; w: number; h: number }): ProductRect => ({
+    x: b.x,
+    y: b.y,
+    w: b.w,
+    h: b.h,
+    cx: b.x + b.w / 2,
+    cy: b.y + b.h / 2,
+    tight: { x: b.x, y: b.y, w: b.w, h: b.h },
+  });
+  const inside = (b: { x: number; y: number; w: number; h: number }) =>
+    b.x >= w * 0.06 &&
+    b.y >= h * 0.06 &&
+    b.x + b.w <= w * 0.94 &&
+    b.y + b.h <= h * 0.94;
+  if (inside(base)) return clampRect(base);
+
+  // اگر محصول نزدیک لبه است، مرکزِ برش را تا جایی که ممکن است به سمتش می‌بریم
+  const step = Math.min(w, h) * 0.04;
+  let best = base;
+  let bestScore = -Infinity;
+  for (let dx = -24; dx <= 24; dx++) {
+    for (let dy = -24; dy <= 24; dy++) {
+      const b = at(cx + dx * step, cy + dy * step);
+      const overlapX = Math.max(0, Math.min(b.x + b.w, w) - Math.max(b.x, 0)) / b.w;
+      const overlapY = Math.max(0, Math.min(b.y + b.h, h) - Math.max(b.y, 0)) / b.h;
+      const insideX = Math.max(0, Math.min(b.x + b.w, w * 0.94) - Math.max(b.x, w * 0.06)) / Math.max(1, w * 0.88);
+      const insideY = Math.max(0, Math.min(b.y + b.h, h * 0.94) - Math.max(b.y, h * 0.06)) / Math.max(1, h * 0.88);
+      const centreHonesty = 1 - Math.hypot(dx, dy) / 34;
+      const score = overlapX * overlapY * 2 + insideX * insideY + centreHonesty * 0.6;
+      if (score > bestScore) {
+        bestScore = score;
+        best = b;
+      }
+    }
+  }
+  return clampRect(best);
+}
+
+export function compose(
+  project: Project,
+  w: number,
+  h: number,
+  image: HTMLImageElement,
+  rect: ProductRect,
+  letterbox = 0,
+): Layout {
   const mode = (project.frame ?? 'print') as 'print' | 'full';
   const story = h / w > 1.4;
   // در استوری متن پایین می‌نشیند؛ در فید می‌تواند بالا بیاید
@@ -227,9 +287,18 @@ export function compose(project: Project, w: number, h: number, image: HTMLImage
     // عکس کل عرض را می‌گیرد و نوار متن جدا و پایین است؛ هیچ متنی روی محصول نمی‌افتد
     const bandH = h * (story ? 0.17 : 0.19);
     const photoH = h - bandH;
+    const fullSrc = cropAt(
+      image,
+      w / photoH,
+      1,
+      rect.cx,
+      rect.cy,
+      image.naturalWidth,
+      image.naturalHeight,
+    );
     return {
       photo: { x: 0, y: 0, w, h: photoH },
-      src: cropFor(image, w / photoH, 1, { x: image.naturalWidth / 2, y: image.naturalHeight / 2 }),
+      src: { x: fullSrc.x, y: fullSrc.y, w: fullSrc.w, h: fullSrc.h },
       matte: 0,
       text: { x: w * 0.09, y: photoH + bandH * 0.1, w: w * 0.82, h: bandH * 0.5, align: 'right' },
       meta: { x: w * 0.91, y: h - h * 0.018 },
@@ -241,13 +310,14 @@ export function compose(project: Project, w: number, h: number, image: HTMLImage
   const padX = w * (story ? 0.075 : 0.085);
   const bar = h * letterbox;
   const top = Math.max(h * (textTop ? 0.145 : 0.075), bar + h * 0.03);
-  const bottom = Math.max(h * (story ? 0.245 : 0.23), bar + h * 0.16);
+  const bottom = Math.max(h * (story ? 0.29 : 0.24), bar + h * 0.16);
+  const metaY = h - Math.max(bar + h * 0.038, h * 0.05);
   const availW = w - padX * 2;
   const availH = h - top - bottom;
 
+  // برش همیشه روی محصول متمرکز است؛ خودِ پیکسل‌ها دست نمی‌خورند
   const zoom = project.camera === 'macro' ? 1.34 : project.camera === 'mirror' ? 1.1 : 1;
-  void rect;
-  const focus = { x: image.naturalWidth / 2, y: image.naturalHeight / 2 };
+  const focus = { x: rect.cx, y: rect.cy };
 
   const aspect = image.naturalWidth / image.naturalHeight;
   let pw = availW;
@@ -266,14 +336,18 @@ export function compose(project: Project, w: number, h: number, image: HTMLImage
   const x = padX + (availW - pw) / 2;
   const y = top + (availH - ph) / 2;
 
+  // جعبه‌ی متنِ پایین هرگز به خط امضا/شماره‌ی نسخه نمی‌رسد
+  const textTopY = h - bottom + Math.max(h * 0.018, bottom * 0.07);
+  const textBottomY = metaY - h * (story ? 0.05 : 0.046);
+
   return {
     photo: { x, y, w: pw, h: ph },
-    src: cropFor(image, pw / ph, zoom, focus),
+    src: cropAt(image, pw / ph, zoom, focus.x, focus.y, image.naturalWidth, image.naturalHeight),
     matte: Math.max(4, w * 0.0125),
     text: textTop
       ? { x: padX, y: top - h * 0.105, w: availW, h: h * 0.085, align: 'right' }
-      : { x: padX, y: h - bottom + bottom * 0.1, w: availW, h: bottom * 0.5, align: 'right' },
-    meta: { x: w - padX, y: h - Math.max(bar + h * 0.038, h * 0.05) },
+      : { x: padX, y: textTopY, w: availW, h: Math.max(h * 0.05, textBottomY - textTopY), align: 'right' },
+    meta: { x: w - padX, y: metaY },
     mode,
     band: null,
   };
@@ -592,7 +666,7 @@ function drawType(
     project.textMode === 'hook' ? project.headline : project.textMode === 'price' ? project.price || '—' : project.brand;
 
   if (project.textMode !== 'none' && head.trim()) {
-    let size = Math.round(w * (project.textMode === 'price' ? 0.1 : project.textMode === 'hook' ? 0.062 : 0.046));
+    let size = Math.round(w * (project.textMode === 'price' ? 0.086 : project.textMode === 'hook' ? 0.062 : 0.046));
     const fontOf = () => `600 ${size}px ${isFa(head) ? stack.fa : stack.latin}`;
     ctx.font = fontOf();
     let lines = wrapText(ctx, head, box.w, project.textMode === 'hook' ? 2 : 2);
@@ -725,8 +799,8 @@ export function renderScene(canvas: HTMLCanvasElement, input: RenderInput) {
     ctx.strokeRect(photo.x - matte + 0.5, photo.y - matte + 0.5, photo.w + matte * 2 - 1, photo.h + matte * 2 - 1);
   }
 
-  // ---------- ۳) حاشیه‌ی سینمایی ----------
-  if (style.letterbox > 0) {
+  // ---------- ۳) حاشیه‌ی سینمایی (فقط قابِ چاپی؛ در تمام‌قاب نوار روی عکس می‌افتاد) ----------
+  if (style.letterbox > 0 && layout.mode === 'print') {
     const bar = h * style.letterbox;
     ctx.fillStyle = 'rgba(9,8,7,0.96)';
     ctx.fillRect(0, 0, w, bar);
