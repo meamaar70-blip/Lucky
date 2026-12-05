@@ -226,6 +226,7 @@ export default function App() {
   const generateCampaign = useCallback(async () => {
     if (!asset || !rect) return;
     setBusy('در حال ساخت ست…');
+    setSheetUrl(null);
     try {
       const items: { canvas: HTMLCanvasElement; name: string; label: string; info: string }[] = [];
       let i = 0;
@@ -261,7 +262,6 @@ export default function App() {
     } finally {
       setBusy(null);
     }
-    setSheetUrl(null);
   }, [asset, rect, campaign, project.brand, subjectDef.label, renderFull, notify]);
 
   const set = <K extends keyof Project>(key: K, value: Project[K]) => setProject((p) => ({ ...p, [key]: value }));
