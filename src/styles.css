@@ -676,3 +676,7 @@ em { font-style: normal; }
 .compare-strip img { width: 100%; height: 74px; object-fit: cover; border-radius: 5px; display: block; }
 .compare-strip-empty { width: 100%; height: 74px; border-radius: 5px; background: rgba(255, 255, 255, 0.08); }
 .compare-strip em { font-style: normal; font-size: 9.5px; color: rgba(246, 236, 220, 0.78); }
+
+.lightbox-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lightbox-nav b { font-size: 11px; font-weight: 500; color: rgba(246, 236, 220, 0.82); min-width: 120px; text-align: center; }
+.lightbox-nav .icon-btn { color: #f2e7d6; border-color: rgba(246, 236, 220, 0.22); }

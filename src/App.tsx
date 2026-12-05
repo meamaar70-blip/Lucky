@@ -6,6 +6,7 @@ import {
   Camera,
   Check,
   ChevronLeft,
+  ChevronRight,
   CircleSlash2,
   Columns2,
   Copy,
@@ -1104,9 +1105,30 @@ export default function App() {
               <span>
                 <Layers size={14} /> نمایش ۱۰۰٪ — جزئیات محصول دقیقاً مثل عکس اصلی است
               </span>
-              <button type="button" className="btn btn-primary" onClick={downloadSingle}>
-                <Download size={15} /> ذخیره
-              </button>
+              <div className="lightbox-nav">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => selectAd((selected - 1 + campaign.length) % campaign.length)}
+                  title="قاب قبلی"
+                >
+                  <ChevronRight size={16} />
+                </button>
+                <b>
+                  {toFa(selected + 1)}/{toFa(campaign.length)} · {previewAd?.title}
+                </b>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => selectAd((selected + 1) % campaign.length)}
+                  title="قاب بعدی"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <button type="button" className="btn btn-primary" onClick={downloadSingle}>
+                  <Download size={15} /> ذخیره
+                </button>
+              </div>
             </div>
           </div>
         </div>
