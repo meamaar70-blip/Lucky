@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Aperture,
@@ -125,10 +125,6 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [captionVariant, setCaptionVariant] = useState(0);
   const [samplesOpen, setSamplesOpen] = useState(false);
-  const mainRef = useRef<HTMLCanvasElement | null>(null);
-  const setMainCanvas = useCallback((c: HTMLCanvasElement) => {
-    mainRef.current = c;
-  }, []);
   
 
   const format = FORMATS.find((f) => f.id === project.format) ?? FORMATS[1];
@@ -136,6 +132,12 @@ export default function App() {
   const sceneDef = SCENES.find((s) => s.id === project.scene) ?? SCENES[0];
   const subjectDef = SUBJECTS.find((s) => s.id === project.subject) ?? SUBJECTS[0];
   const caption = useMemo(() => buildCaption({ ...project, seed: project.seed + captionVariant * 13 }, captionVariant), [project, captionVariant]);
+
+  const currentShot = SHOTS[Math.min(selected, SHOTS.length - 1)];
+  const previewProject = useMemo(() => shotProject(project, currentShot), [project, currentShot]);
+  const previewFormat = FORMATS.find((f) => f.id === previewProject.format) ?? FORMATS[1];
+  const previewStyle = STYLES.find((s) => s.id === previewProject.style) ?? STYLES[0];
+  const previewScene = SCENES.find((s) => s.id === previewProject.scene) ?? SCENES[0];
 
   useEffect(() => {
     fontsReady().then(() => setFontsLoaded(true));
@@ -214,18 +216,40 @@ export default function App() {
     [notify],
   );
 
+  const renderFull = useCallback(
+    (p: Project, f: { w: number; h: number }) => {
+      const canvas = document.createElement('canvas');
+      if (!asset || !rect) return canvas;
+      const st = STYLES.find((s) => s.id === p.style) ?? STYLES[0];
+      const sc = SCENES.find((s) => s.id === p.scene) ?? SCENES[0];
+      renderScene(canvas, {
+        image: asset.image,
+        mask: asset.mask,
+        rect,
+        project: p,
+        scene: sc,
+        style: st,
+        width: f.w,
+        height: f.h,
+        seed: p.seed,
+      });
+      return canvas;
+    },
+    [asset, rect],
+  );
+
   const downloadSingle = useCallback(async () => {
-    const canvas = mainRef.current;
-    if (!canvas) return;
+    if (!asset || !rect) return;
     setBusy('در حال آماده‌سازی…');
     try {
+      const canvas = renderFull(previewProject, previewFormat);
       const blob = await canvasToBlob(canvas);
-      downloadBlob(blob, `${safeName(project.brand)}-${project.subject}-${project.format}-${asset?.hash ?? ''}.jpg`);
+      downloadBlob(blob, `${safeName(project.brand)}-${project.subject}-${project.format}-${asset.hash}.jpg`);
       notify('با کیفیت اصلی ذخیره شد');
     } finally {
       setBusy(null);
     }
-  }, [project, asset, notify]);
+  }, [asset, rect, previewProject, previewFormat, project, renderFull, notify]);
 
   const downloadAll = useCallback(async () => {
     if (!asset || !rect) return;
@@ -304,11 +328,6 @@ export default function App() {
     );
   };
 
-  const currentShot = SHOTS[Math.min(selected, SHOTS.length - 1)];
-  const previewProject = useMemo(() => shotProject(project, currentShot), [project, currentShot]);
-  const previewFormat = FORMATS.find((f) => f.id === previewProject.format) ?? FORMATS[1];
-  const previewStyle = STYLES.find((s) => s.id === previewProject.style) ?? STYLES[0];
-  const previewScene = SCENES.find((s) => s.id === previewProject.scene) ?? SCENES[0];
 
   return (
     <div className="app">
@@ -471,7 +490,6 @@ export default function App() {
                   height={previewFormat.h}
                   scale={0.62}
                   seed={previewProject.seed}
-                  afterRender={setMainCanvas}
                 />
                 <span className="frame-tag">
                   {previewFormat.ratio} · {currentShot.label}
@@ -853,8 +871,9 @@ export default function App() {
                   type="button"
                   className="btn btn-ghost w-full"
                   onClick={async () => {
-                    if (!mainRef.current) return;
-                    const blob = await canvasToBlob(mainRef.current, 'image/jpeg', 0.72);
+                    if (!asset || !rect) return;
+                    const canvas = renderFull(previewProject, previewFormat);
+                    const blob = await canvasToBlob(canvas, 'image/jpeg', 0.7);
                     downloadBlob(blob, `light-${safeName(project.brand)}.jpg`);
                     notify('نسخه‌ی سبک برای دایرکت ذخیره شد');
                   }}

@@ -40,6 +40,8 @@ export function SceneCanvas({
     let cancelled = false;
     const timer = setTimeout(() => {
       if (cancelled) return;
+      const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+      const k = Math.min(1, scale * dpr);
       try {
         renderScene(canvas, {
           image: asset.image,
@@ -48,8 +50,8 @@ export function SceneCanvas({
           project,
           scene,
           style,
-          width: Math.max(2, Math.round(width * Math.min(1, scale))),
-          height: Math.max(2, Math.round(height * Math.min(1, scale))),
+          width: Math.max(2, Math.round(width * k)),
+          height: Math.max(2, Math.round(height * k)),
           seed,
         });
         setReady(true);
