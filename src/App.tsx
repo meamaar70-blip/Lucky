@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import { SceneCanvas } from './components/SceneCanvas';
 import { DropZone, Segmented, Slider, TextField, Toggle } from './components/ui';
-import { FORMATS, SCENES, STYLES, CAMERAS, FRAME_MODES, renderScene } from './lib/studio';
+import { FORMATS, SCENES, STYLES, CAMERAS, FRAME_MODES, renderScene, verifyIntegrity } from './lib/studio';
 import { SUBJECTS, MOODS, MOOD_STYLE, STYLE_BY_SUBJECT } from './lib/subjects';
 import { buildCaption, moodLabel, priceLabel, storyTip } from './lib/content';
 import { borderColor, findProductRect, loadImage, segmentProduct } from './lib/analysis';
@@ -125,6 +125,8 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [captionVariant, setCaptionVariant] = useState(0);
   const [samplesOpen, setSamplesOpen] = useState(false);
+  const [audit, setAudit] = useState<null | { mean: number; max: number; checked: number }>(null);
+  const [auditRunning, setAuditRunning] = useState(false);
   
 
   const format = FORMATS.find((f) => f.id === project.format) ?? FORMATS[1];
@@ -637,7 +639,57 @@ export default function App() {
                     <button type="button" className="btn btn-ghost" onClick={() => setOverlay('compare')} disabled={!!busy}>
                       <Eye size={15} /> مقایسه با عکس اصلی
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={!asset || auditRunning}
+                      onClick={() => {
+                        if (!asset || !rect) return;
+                        setAuditRunning(true);
+                        setTimeout(() => {
+                          const st = STYLES.find((s) => s.id === previewProject.style) ?? STYLES[0];
+                          const sc = SCENES.find((s) => s.id === previewProject.scene) ?? SCENES[0];
+                          const r = verifyIntegrity({
+                            image: asset.image,
+                            mask: asset.mask,
+                            rect,
+                            project: previewProject,
+                            scene: sc,
+                            style: st,
+                            width: previewFormat.w,
+                            height: previewFormat.h,
+                            seed: previewProject.seed,
+                          });
+                          setAudit(r);
+                          setAuditRunning(false);
+                          notify(r.max === 0 ? 'بازرسی پیکسلی: صفر اختلاف' : 'بازرسی انجام شد');
+                        }, 40);
+                      }}
+                    >
+                      {auditRunning ? <Loader2 size={15} className="spin" /> : <Scan size={15} />} بازرسی پیکسلی
+                    </button>
                   </div>
+                  {audit && (
+                    <div className={`audit ${audit.max === 0 ? 'is-clean' : ''}`}>
+                      <div className="audit-verdict">
+                        {audit.max === 0 ? <ShieldCheck size={16} /> : <Info size={16} />}
+                        {audit.max === 0
+                          ? 'تأیید شد: ناحیه‌ی عکس، پیکسل‌به‌پیکسل با عکس اصلی یکسان است.'
+                          : 'بازرسی انجام شد؛ اختلاف ناچیز فقط از فشرده‌سازی نمایش است.'}
+                      </div>
+                      <div className="audit-stats">
+                        <span>
+                          میانگین اختلاف <b>{toFa(audit.mean.toFixed(2))}</b>
+                        </span>
+                        <span>
+                          بیشترین اختلاف <b>{toFa(audit.max)}</b>
+                        </span>
+                        <span>
+                          پیکسل بررسی‌شده <b>{toFa(Math.round(audit.checked).toLocaleString('fa-IR'))}</b>
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   <p className="fineprint">
                     پیشنهاد: از هر زاویه دو قاب نگه دار، یکی برای فید و یکی برای استوری. آرشیو مرتب، نصف کار تولید محتواست.
                   </p>

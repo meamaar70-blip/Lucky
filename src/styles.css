@@ -554,3 +554,15 @@ em { font-style: normal; }
 .proof-strip figcaption { font-size: 10px; color: var(--muted); text-align: center; letter-spacing: 0.02em; }
 @media (max-width: 900px) { .proof-strip { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; } }
 @media (max-width: 520px) { .proof-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } .proof-strip figure:nth-child(n + 4) { display: none; } }
+
+/* ---------------------------- pixel audit ---------------------------- */
+.audit {
+  border: 1px solid #e6d3c8; background: #fdf4ee; border-radius: 12px; padding: 11px 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.audit.is-clean { border-color: #cfdccf; background: #eef4ea; }
+.audit-verdict { display: flex; gap: 7px; align-items: flex-start; font-size: 12px; line-height: 1.8; color: var(--ink-2); }
+.audit.is-clean .audit-verdict { color: var(--green); }
+.audit-verdict svg { flex: none; margin-top: 3px; }
+.audit-stats { display: flex; flex-wrap: wrap; gap: 12px; font-size: 10.5px; color: var(--muted); }
+.audit-stats b { color: var(--ink); font-weight: 600; }

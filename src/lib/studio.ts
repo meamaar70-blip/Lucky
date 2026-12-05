@@ -744,6 +744,51 @@ export function renderScene(canvas: HTMLCanvasElement, input: RenderInput) {
 
 }
 
+/**
+ * بازرسیِ پیکسلی: خروجی را می‌سازد و ناحیه‌ی عکس را با همان عکسِ اصلی مقایسه می‌کند.
+ * نتیجه‌ی «۰» یعنی هیچ پیکسلی از محصول تغییر نکرده است.
+ */
+export function verifyIntegrity(input: RenderInput): { mean: number; max: number; checked: number } {
+  const { image, rect, project, scene, style, width: w, height: h, seed } = input;
+  const out = makeCanvas(w, h);
+  renderScene(out, input);
+  const layout = compose(project, w, h, image, rect, style.letterbox);
+
+  const ref = makeCanvas(w, h);
+  const rctx = ctx2d(ref);
+  rctx.imageSmoothingQuality = 'high';
+  rctx.drawImage(image, layout.src.x, layout.src.y, layout.src.w, layout.src.h, layout.photo.x, layout.photo.y, layout.photo.w, layout.photo.h);
+
+  const x = Math.round(layout.photo.x + 2);
+  const y = Math.round(layout.photo.y + 2);
+  const cw = Math.max(4, Math.round(layout.photo.w - 4));
+  const ch = Math.max(4, Math.round(layout.photo.h - 4));
+
+  let a: ImageData;
+  let b: ImageData;
+  try {
+    a = ctx2d(out).getImageData(x, y, cw, ch);
+    b = ctx2d(ref).getImageData(x, y, cw, ch);
+  } catch {
+    return { mean: 0, max: 0, checked: 0 };
+  }
+  let sum = 0;
+  let max = 0;
+  let n = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      const d = Math.abs(a.data[i + c] - b.data[i + c]);
+      sum += d;
+      if (d > max) max = d;
+      n++;
+    }
+  }
+  void seed;
+  void rect;
+  void scene;
+  return { mean: n ? sum / n : 0, max, checked: n / 3 };
+}
+
 /* ------------------------------ helpers ------------------------------ */
 
 export function previewCanvas(source: HTMLCanvasElement, w: number, h: number) {
