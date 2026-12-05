@@ -89,7 +89,6 @@ export default function App() {
   const [reroll, setReroll] = useState(0);
   const [showPlan, setShowPlan] = useState(false);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
-  const [shotCanvases, setShotCanvases] = useState<Record<string, HTMLCanvasElement>>({});
   const [overlay, setOverlay] = useState<null | 'zoom' | 'compare'>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -318,15 +317,9 @@ export default function App() {
         height={f.h}
         scale={scale}
         seed={p.seed}
-        afterRender={(canvas) => registerShot(ad.id, canvas)}
       />
     );
   };
-
-  /** برای مقایسه‌ی کنارِ‌هم، نسخه‌ی کوچکِ رندرشده‌ی هر قاب را نگه می‌داریم */
-  const registerShot = useCallback((id: string, canvas: HTMLCanvasElement) => {
-    setShotCanvases((prev) => (prev[id] === canvas ? prev : { ...prev, [id]: canvas }));
-  }, []);
 
   return (
     <div className="app">
@@ -1177,7 +1170,9 @@ export default function App() {
               </div>
               <div className="compare-strip">
                 {campaign.map((ad, i) => {
-                  const shot = shotCanvases[ad.id];
+                  const scene = SCENES.find((x) => x.id === ad.project.scene) ?? SCENES[0];
+                  const style = STYLES.find((x) => x.id === ad.project.style) ?? STYLES[0];
+                  const fmt = FORMATS.find((x) => x.id === ad.project.format) ?? FORMATS[1];
                   return (
                     <button
                       key={`cmp-${ad.id}`}
@@ -1186,11 +1181,20 @@ export default function App() {
                       title={`${ad.title} · ${ad.purpose}`}
                       onClick={() => selectAd(i)}
                     >
-                      {shot ? (
-                        <img src={shot.toDataURL('image/jpeg', 0.72)} alt={ad.title} />
-                      ) : (
-                        <span className="compare-strip-empty" />
-                      )}
+                      <span className="compare-strip-thumb">
+                        <SceneCanvas
+                          asset={asset}
+                          rect={rect}
+                          mask={asset.mask}
+                          project={ad.project}
+                          scene={scene}
+                          style={style}
+                          width={fmt.w}
+                          height={fmt.h}
+                          scale={0.1}
+                          seed={ad.project.seed}
+                        />
+                      </span>
                       <em>{ad.purpose}</em>
                     </button>
                   );
