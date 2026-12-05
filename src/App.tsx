@@ -766,26 +766,35 @@ export default function App() {
                         if (!asset || !rect) return;
                         setAuditRunning(true);
                         setTimeout(() => {
-                          const st = STYLES.find((s) => s.id === previewProject.style) ?? STYLES[0];
-                          const sc = SCENES.find((s) => s.id === previewProject.scene) ?? SCENES[0];
-                          const r = verifyIntegrity({
-                            image: asset.image,
-                            mask: asset.mask,
-                            rect,
-                            project: previewProject,
-                            scene: sc,
-                            style: st,
-                            width: previewFormat.w,
-                            height: previewFormat.h,
-                            seed: previewProject.seed,
-                          });
-                          setAudit(r);
+                          // بازرسی همه‌ی قاب‌های ست، نه فقط قابِ روی بوم
+                          let mean = 0;
+                          let max = 0;
+                          let checked = 0;
+                          for (const ad of campaign) {
+                            const p = ad.project;
+                            const f = FORMATS.find((x) => x.id === p.format) ?? FORMATS[1];
+                            const r = verifyIntegrity({
+                              image: asset.image,
+                              mask: asset.mask,
+                              rect,
+                              project: p,
+                              scene: SCENES.find((x) => x.id === p.scene) ?? SCENES[0],
+                              style: STYLES.find((x) => x.id === p.style) ?? STYLES[0],
+                              width: f.w,
+                              height: f.h,
+                              seed: p.seed,
+                            });
+                            if (r.max > max) max = r.max;
+                            if (r.mean > mean) mean = r.mean;
+                            checked += r.checked;
+                          }
+                          setAudit({ mean, max, checked });
                           setAuditRunning(false);
-                          notify(r.max === 0 ? 'بازرسی پیکسلی: صفر اختلاف' : 'بازرسی انجام شد');
+                          notify(max === 0 ? 'بازرسی همه‌ی قاب‌ها: صفر اختلاف' : 'بازرسی انجام شد');
                         }, 40);
                       }}
                     >
-                      {auditRunning ? <Loader2 size={15} className="spin" /> : <Scan size={15} />} بازرسی پیکسلی
+                      {auditRunning ? <Loader2 size={15} className="spin" /> : <Scan size={15} />} بازرسی پیکسلی همه‌ی قاب‌ها
                     </button>
                   </div>
                   {audit && (
@@ -793,7 +802,7 @@ export default function App() {
                       <div className="audit-verdict">
                         {audit.max === 0 ? <ShieldCheck size={16} /> : <Info size={16} />}
                         {audit.max === 0
-                          ? 'تأیید شد: ناحیه‌ی عکس، پیکسل‌به‌پیکسل با عکس اصلی یکسان است.'
+                          ? `تأیید شد: ناحیه‌ی عکس در هر ${toFa(campaign.length)} قابِ ست، پیکسل‌به‌پیکسل با عکس اصلی یکسان است.`
                           : 'بازرسی انجام شد؛ اختلاف ناچیز فقط از فشرده‌سازی نمایش است.'}
                       </div>
                       <div className="audit-stats">
