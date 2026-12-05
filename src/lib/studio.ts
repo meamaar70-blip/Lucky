@@ -217,27 +217,31 @@ function cropFor(img: HTMLImageElement, aspect: number, zoom: number, focus: { x
   return { x: sx, y: sy, w: sw, h: sh };
 }
 
-export function compose(project: Project, w: number, h: number, image: HTMLImageElement, rect: ProductRect): Layout {
+export function compose(project: Project, w: number, h: number, image: HTMLImageElement, rect: ProductRect, letterbox = 0): Layout {
   const mode = (project.frame ?? 'print') as 'print' | 'full';
-  const textTop = project.camera === 'flatlay';
   const story = h / w > 1.4;
+  // در استوری متن پایین می‌نشیند؛ در فید می‌تواند بالا بیاید
+  const textTop = project.camera === 'flatlay' && !story;
 
   if (mode === 'full') {
-    const bandH = h * (story ? 0.2 : 0.2);
+    // عکس کل عرض را می‌گیرد و نوار متن جدا و پایین است؛ هیچ متنی روی محصول نمی‌افتد
+    const bandH = h * (story ? 0.17 : 0.19);
+    const photoH = h - bandH;
     return {
-      photo: { x: 0, y: 0, w, h },
-      src: cropFor(image, w / h, 1, { x: image.naturalWidth / 2, y: image.naturalHeight / 2 }),
+      photo: { x: 0, y: 0, w, h: photoH },
+      src: cropFor(image, w / photoH, 1, { x: image.naturalWidth / 2, y: image.naturalHeight / 2 }),
       matte: 0,
-      text: { x: w * 0.09, y: h - bandH + bandH * 0.08, w: w * 0.82, h: bandH * 0.62, align: 'right' },
-      meta: { x: w * 0.91, y: h - h * 0.028 },
+      text: { x: w * 0.09, y: photoH + bandH * 0.1, w: w * 0.82, h: bandH * 0.5, align: 'right' },
+      meta: { x: w * 0.91, y: h - h * 0.018 },
       mode,
-      band: { y: h - bandH, h: bandH },
+      band: { y: photoH, h: bandH },
     };
   }
 
   const padX = w * (story ? 0.075 : 0.085);
-  const top = h * (textTop ? 0.145 : 0.075);
-  const bottom = h * (story ? 0.24 : 0.225);
+  const bar = h * letterbox;
+  const top = Math.max(h * (textTop ? 0.145 : 0.075), bar + h * 0.03);
+  const bottom = Math.max(h * (story ? 0.245 : 0.23), bar + h * 0.16);
   const availW = w - padX * 2;
   const availH = h - top - bottom;
 
@@ -267,9 +271,9 @@ export function compose(project: Project, w: number, h: number, image: HTMLImage
     src: cropFor(image, pw / ph, zoom, focus),
     matte: Math.max(4, w * 0.0125),
     text: textTop
-      ? { x: padX, y: h * 0.035, w: availW, h: top - h * 0.06, align: 'right' }
-      : { x: padX, y: h - bottom + bottom * 0.12, w: availW, h: bottom * 0.58, align: 'right' },
-    meta: { x: w - padX, y: textTop ? h - h * 0.045 : h - h * 0.048 },
+      ? { x: padX, y: top - h * 0.105, w: availW, h: h * 0.085, align: 'right' }
+      : { x: padX, y: h - bottom + bottom * 0.1, w: availW, h: bottom * 0.5, align: 'right' },
+    meta: { x: w - padX, y: h - Math.max(bar + h * 0.038, h * 0.05) },
     mode,
     band: null,
   };
@@ -460,7 +464,7 @@ function paintEcho(ctx: CanvasRenderingContext2D, w: number, h: number, image: H
 
 /* -------------------------------- grading -------------------------------- */
 
-function gradeBackdrop(canvas: HTMLCanvasElement, w: number, h: number, style: StyleDef, grain: number, vig: number) {
+function gradeBackdrop(canvas: HTMLCanvasElement, w: number, h: number, style: StyleDef, grain: number, vig: number, edgeFade = false) {
   const ctx = ctx2d(canvas);
   if (style.bloom > 0) {
     const b = blurCanvas(canvas, w, h, w * 0.03);
@@ -487,6 +491,14 @@ function gradeBackdrop(canvas: HTMLCanvasElement, w: number, h: number, style: S
     const g = ctx.createRadialGradient(w / 2, h * 0.46, Math.min(w, h) * 0.3, w / 2, h * 0.5, Math.max(w, h) * 0.9);
     g.addColorStop(0, 'rgba(0,0,0,0)');
     g.addColorStop(1, `rgba(0,0,0,${Math.min(0.5, vig * 0.72)})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  if (edgeFade) {
+    const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.36, w / 2, h / 2, Math.max(w, h) * 0.66);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.2)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
   }
@@ -560,14 +572,16 @@ function drawType(
   const ink = lightInk ? '#f9f4ea' : '#1a1610';
   const accent = lightInk ? style.accent : shadeHex(style.accent, -0.15);
 
-  if (onPhoto && layout.band && project.textMode !== 'none') {
+  if (onPhoto && layout.band) {
     const band = layout.band;
     const g = ctx.createLinearGradient(0, band.y, 0, band.y + band.h);
-    g.addColorStop(0, 'rgba(10,9,8,0)');
-    g.addColorStop(0.45, 'rgba(10,9,8,0.62)');
-    g.addColorStop(1, 'rgba(10,9,8,0.86)');
+    g.addColorStop(0, 'rgba(9,8,7,0.99)');
+    g.addColorStop(1, 'rgba(9,8,7,0.99)');
     ctx.fillStyle = g;
     ctx.fillRect(0, band.y, w, band.h);
+    // خط مویِ بالای نوار
+    ctx.fillStyle = 'rgba(255,246,232,0.16)';
+    ctx.fillRect(0, band.y, w, Math.max(1, w * 0.0012));
   }
 
   ctx.save();
@@ -658,7 +672,7 @@ export function renderScene(canvas: HTMLCanvasElement, input: RenderInput) {
   const ctx = ctx2d(canvas);
   const rnd = mulberry32(seed ^ 0x9e3779b9);
   const palette = photoPalette(image);
-  const layout = compose(project, w, h, image, rect);
+  const layout = compose(project, w, h, image, rect, style.letterbox);
 
   // ---------- ۱) پس‌زمینه: بوم، هاله‌ی بلور، بافت، نور، رنگ ----------
   const bg = makeCanvas(w, h);
@@ -667,7 +681,7 @@ export function renderScene(canvas: HTMLCanvasElement, input: RenderInput) {
   if (layout.mode === 'print') {
     paintEcho(bctx, w, h, image, style, rnd);
   }
-  gradeBackdrop(bg, w, h, style, project.grain, project.vignette);
+  gradeBackdrop(bg, w, h, style, project.grain, project.vignette, project.cutout);
   ctx.drawImage(bg, 0, 0);
 
   // ---------- ۲) عکس: بدون هیچ تغییری ----------
@@ -704,11 +718,11 @@ export function renderScene(canvas: HTMLCanvasElement, input: RenderInput) {
   ctx.drawImage(image, src.x, src.y, src.w, src.h, photo.x, photo.y, photo.w, photo.h);
   ctx.restore();
 
-  // خط مویِ دور عکس (کاغذ چاپ)
-  if (layout.mode === 'print') {
-    ctx.strokeStyle = 'rgba(30,22,14,0.22)';
-    ctx.lineWidth = Math.max(1, w * 0.001);
-    ctx.strokeRect(photo.x + 0.5, photo.y + 0.5, photo.w - 1, photo.h - 1);
+  // خط مویِ دور مات (نه دور عکس) — پیکسل‌های عکس دست‌نخورده می‌مانند
+  if (layout.mode === 'print' && matte > 0) {
+    ctx.strokeStyle = 'rgba(30,22,14,0.18)';
+    ctx.lineWidth = Math.max(1, w * 0.0009);
+    ctx.strokeRect(photo.x - matte + 0.5, photo.y - matte + 0.5, photo.w + matte * 2 - 1, photo.h + matte * 2 - 1);
   }
 
   // ---------- ۳) حاشیه‌ی سینمایی ----------
@@ -728,14 +742,6 @@ export function renderScene(canvas: HTMLCanvasElement, input: RenderInput) {
   for (let i = 0; i < data.length; i += 4) sum += (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
   drawType(ctx, project, style, layout, w, h, sum / (data.length / 4));
 
-  // ---------- ۵) پایان‌بندی ----------
-  if (project.cutout) {
-    const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.36, w / 2, h / 2, Math.max(w, h) * 0.66);
-    g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, 'rgba(0,0,0,0.22)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-  }
 }
 
 /* ------------------------------ helpers ------------------------------ */
