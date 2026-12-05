@@ -88,6 +88,7 @@ export default function App() {
   const [reroll, setReroll] = useState(0);
   const [showPlan, setShowPlan] = useState(false);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
+  const [shotCanvases, setShotCanvases] = useState<Record<string, HTMLCanvasElement>>({});
   const [overlay, setOverlay] = useState<null | 'zoom' | 'compare'>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -316,9 +317,15 @@ export default function App() {
         height={f.h}
         scale={scale}
         seed={p.seed}
+        afterRender={(canvas) => registerShot(ad.id, canvas)}
       />
     );
   };
+
+  /** برای مقایسه‌ی کنارِ‌هم، نسخه‌ی کوچکِ رندرشده‌ی هر قاب را نگه می‌داریم */
+  const registerShot = useCallback((id: string, canvas: HTMLCanvasElement) => {
+    setShotCanvases((prev) => (prev[id] === canvas ? prev : { ...prev, [id]: canvas }));
+  }, []);
 
   return (
     <div className="app">
@@ -1137,8 +1144,36 @@ export default function App() {
                     seed={previewProject.seed}
                   />
                 </div>
-                <figcaption>قاب لاکی</figcaption>
+                <figcaption>قاب «{previewAd?.title ?? 'لاکی'}»</figcaption>
               </figure>
+            </div>
+
+            <div className="compare-set">
+              <div className="compare-set-head">
+                <b>همین عکس، {toFa(campaign.length)} قاب</b>
+                <small>هر تصویر یک قابِ واقعی از همین ست است؛ برای دیدنِ اندازه‌ی کامل روی هرکدام بزن.</small>
+              </div>
+              <div className="compare-strip">
+                {campaign.map((ad, i) => {
+                  const shot = shotCanvases[ad.id];
+                  return (
+                    <button
+                      key={`cmp-${ad.id}`}
+                      type="button"
+                      className={selected === i ? 'is-on' : ''}
+                      title={`${ad.title} · ${ad.purpose}`}
+                      onClick={() => selectAd(i)}
+                    >
+                      {shot ? (
+                        <img src={shot.toDataURL('image/jpeg', 0.72)} alt={ad.title} />
+                      ) : (
+                        <span className="compare-strip-empty" />
+                      )}
+                      <em>{ad.purpose}</em>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>

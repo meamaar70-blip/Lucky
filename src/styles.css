@@ -658,3 +658,21 @@ em { font-style: normal; }
 @media (max-width: 860px) {
   .set-proof { grid-template-columns: 1fr; }
 }
+
+/* compare → strip of the whole set */
+.compare-set { display: flex; flex-direction: column; gap: 9px; }
+.compare-set-head { display: flex; flex-direction: column; gap: 2px; }
+.compare-set-head b { color: #f6ecdc; font-size: 12.5px; }
+.compare-set-head small { color: rgba(246, 236, 220, 0.62); font-size: 10.5px; line-height: 1.8; }
+.compare-strip {
+  display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px;
+  scrollbar-width: thin;
+}
+.compare-strip button {
+  flex: none; width: 108px; border: 1px solid rgba(246, 236, 220, 0.18); background: rgba(255, 255, 255, 0.05);
+  border-radius: 9px; padding: 4px; display: flex; flex-direction: column; gap: 4px; color: #f2e7d6;
+}
+.compare-strip button.is-on { border-color: var(--brass); background: rgba(201, 160, 106, 0.16); }
+.compare-strip img { width: 100%; height: 74px; object-fit: cover; border-radius: 5px; display: block; }
+.compare-strip-empty { width: 100%; height: 74px; border-radius: 5px; background: rgba(255, 255, 255, 0.08); }
+.compare-strip em { font-style: normal; font-size: 9.5px; color: rgba(246, 236, 220, 0.78); }
